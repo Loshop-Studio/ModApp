@@ -1,0 +1,47 @@
+name: Campus preview
+
+on:
+  push:
+    branches: [main]
+    paths: [upstream/official.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Loshop-Studio/ModApp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the submitted revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Prepare Android SDK 35 and Java 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f upstream/official.json || { echo 'Submit a local fingerprint first.'; exit 1; }
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          java -version
+          python3 --version
+      - name: Build offline preview, sign with the public test key and check statically
+        run: python3 tools/build.py
+      - name: Publish test APK and fingerprints on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="campus-preview-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
+            --title "晴屿桌面 · 测试版 ${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" \
+            --notes-file dist/notes.md dist/Campus-*.apk dist/SHA256SUMS dist/reference.json
